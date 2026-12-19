@@ -7,22 +7,21 @@ import json
 from pathlib import Path
 
 import pandas as pd
+import pytest
 
 ROOT = Path(__file__).resolve().parents[1]
 PROCESSED = ROOT / "data" / "processed"
 MODELS = ROOT / "models"
-REPORTS = ROOT / "reports"
 
 
 def test_scored_transactions_contract():
     path = PROCESSED / "transactions_scored.csv"
     if not path.exists():
-        import pytest
-        pytest.skip("Run the Colab notebook and place exported artifacts in data/processed first.")
+        pytest.skip("Run the Colab notebook and place exports in data/processed first.")
     df = pd.read_csv(path)
     required = {
         "txn_id", "Amount", "Class", "fraud_probability", "risk_score",
-        "risk_level", "predicted_fraud", "Risk_Segment"
+        "risk_level", "predicted_fraud", "Risk_Segment", "score_source"
     }
     assert required.issubset(df.columns)
     assert df["txn_id"].is_unique
@@ -30,25 +29,31 @@ def test_scored_transactions_contract():
     assert df["risk_score"].between(0, 100).all()
     assert set(df["risk_level"].dropna().unique()).issubset({"Low", "Medium", "High"})
     assert set(df["Class"].dropna().unique()).issubset({0, 1})
+    assert set(df["score_source"].dropna().astype(str).str.lower().unique()).issubset(
+        {"held_out_test", "oof_cv", "train_oof", "training_oof"}
+    )
 
 
 def test_metrics_contract():
     path = PROCESSED / "model_metrics.json"
     if not path.exists():
-        import pytest
         pytest.skip("Run the Colab notebook to generate model_metrics.json.")
     metrics = json.loads(path.read_text())
-    for key in ("model", "threshold", "precision", "recall", "f1", "roc_auc", "pr_auc"):
+    for key in ("model", "threshold", "precision", "recall", "f1", "roc_auc", "pr_auc", "brier_score"):
         assert key in metrics, f"Missing metric: {key}"
-    for key in ("precision", "recall", "f1", "roc_auc", "pr_auc"):
+    for key in ("precision", "recall", "f1", "roc_auc", "pr_auc", "brier_score"):
         assert 0 <= float(metrics[key]) <= 1, f"Out-of-range metric: {key}"
+    operating = metrics["test_metrics_at_recommended_threshold"]
+    assert operating["alerts"] == operating["fraud_caught"] + operating["false_positives"]
+    assert operating["fraud_missed"] >= 0
 
 
 def test_model_artifacts_exist_after_training():
-    required = [MODELS / "fraud_detection_pipeline.joblib",
-                MODELS / "feature_columns.joblib",
-                MODELS / "segment_kmeans.joblib"]
+    required = [
+        MODELS / "fraud_detection_pipeline.joblib",
+        MODELS / "feature_columns.joblib",
+        MODELS / "segment_kmeans.joblib",
+    ]
     if not any(p.exists() for p in required):
-        import pytest
         pytest.skip("Run the Colab notebook to generate model artifacts.")
     assert all(p.exists() and p.stat().st_size > 0 for p in required)

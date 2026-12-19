@@ -1,0 +1,11 @@
+__pycache__/
+.ipynb_checkpoints/
+.venv/
+env/
+.DS_Store
+data/raw/*
+data/processed/*.parquet
+data/processed/*.csv
+models/*.joblib
+*.pbix
+*.twbx
